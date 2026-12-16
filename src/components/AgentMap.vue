@@ -62,6 +62,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { MAP_WIDTH, layoutMap } from '../agent-desk/mapLayout'
 
 const props = defineProps({ map: { type: Object, required: true } })
 
@@ -72,99 +73,14 @@ onMounted(() => {
   if (el && el.scrollWidth > el.clientWidth) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2
 })
 
-// Fixed drawing size; the wrapper scrolls sideways on narrow screens.
-const W = 1076
-const REPO_W = 168
-const REPO_GAP = 60
-const AGENT_W = 114
-const AGENT_GAP = 70
-
-const COL = { left: 366, right: 600 } // agent columns (left edge)
-const REPO_X = { left: 150, right: 758 } // repo boxes (left edge)
-
-const sideOf = (s) => (s === 'right' ? 'right' : 'left')
-
-const H = computed(() => {
-  const most = Math.max(0, ...props.map.groups.map((g) => g.repos.length))
-  const perCol = Math.max(
-    props.map.agents.filter((a) => sideOf(a.side) === 'left').length,
-    props.map.agents.filter((a) => sideOf(a.side) === 'right').length
-  )
-  return Math.max(340, most * REPO_GAP + 120, perCol * AGENT_GAP + 140)
-})
-
-const stackY = (i, n, gap) => Math.round(H.value / 2 + (i - (n - 1) / 2) * gap)
-
-const agents = computed(() => {
-  const out = []
-  for (const side of ['left', 'right']) {
-    const col = props.map.agents.filter((a) => sideOf(a.side) === side)
-    col.forEach((a, i) => out.push({ ...a, side, x: COL[side], y: stackY(i, col.length, AGENT_GAP) }))
-  }
-  return out
-})
-
-const agentById = computed(() => Object.fromEntries(agents.value.map((a) => [a.id, a])))
-
-const repos = computed(() => {
-  const out = []
-  for (const g of props.map.groups) {
-    const side = sideOf(g.side)
-    g.repos.forEach((r, i) => {
-      const y = stackY(i, g.repos.length, REPO_GAP)
-      const tasks = (r.tasks ?? []).slice(0, 2).map((t, j, all) => {
-        const ty = all.length === 1 ? y : y + (j === 0 ? -14 : 14)
-        const x = side === 'left' ? REPO_X.left - 12 : REPO_X.right + REPO_W + 12
-        return { ...t, key: `${g.side}-${i}-${j}`, x, y: ty, textX: side === 'left' ? x - 128 : x + 12 }
-      })
-      out.push({ ...r, key: `${g.side}-${i}`, side, x: REPO_X[side], y, tasks })
-    })
-  }
-  return out
-})
-
-const bands = computed(() => {
-  const h = H.value
-  const labels = Object.fromEntries(props.map.groups.map((g) => [sideOf(g.side), g.label]))
-  return [
-    { key: 'l', x: 4, y: 20, w: 326, h: h - 40, label: labels.left ?? '', align: 'end' },
-    { key: 'c', x: 350, y: 44, w: 380, h: h - 88, label: 'THE DESK', align: 'center' },
-    { key: 'r', x: 746, y: 20, w: 326, h: h - 40, label: labels.right ?? '', align: 'start' }
-  ]
-})
-
-const pillar = computed(() => ({ y: 76, h: H.value - 152 }))
-
-function curve(x1, y1, x2, y2) {
-  const mx = (x1 + x2) / 2
-  return `M ${x1} ${y1} C ${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`
-}
-
-const lines = computed(() => {
-  const out = []
-  for (const r of repos.value) {
-    const a = agentById.value[r.agent]
-    if (a) {
-      const repoEdge = r.side === 'left' ? r.x + REPO_W : r.x
-      const agentEdge = r.side === 'left' ? a.x : a.x + AGENT_W
-      // An agent on the other side: aim at its nearer edge.
-      const edge = a.side === r.side ? agentEdge : r.side === 'left' ? a.x : a.x + AGENT_W
-      out.push({ d: curve(repoEdge, r.y, edge, a.y), kind: 'repo' })
-    }
-    for (const t of r.tasks) {
-      const from = r.side === 'left' ? r.x : r.x + REPO_W
-      out.push({ d: curve(from, r.y, t.x, t.y), kind: 'repo' })
-    }
-  }
-  for (const l of props.map.links ?? []) {
-    const a = agentById.value[l.from]
-    const b = agentById.value[l.to]
-    if (!a || !b) continue
-    const [p, q] = a.x < b.x ? [a, b] : [b, a]
-    out.push({ d: curve(p.x + AGENT_W, p.y, q.x, q.y), kind: 'dashed' })
-  }
-  return out
-})
+const layout = computed(() => layoutMap(props.map))
+const W = MAP_WIDTH
+const H = computed(() => layout.value.height)
+const agents = computed(() => layout.value.agents)
+const repos = computed(() => layout.value.repos)
+const bands = computed(() => layout.value.bands)
+const pillar = computed(() => layout.value.pillar)
+const lines = computed(() => layout.value.lines)
 </script>
 
 <style scoped>

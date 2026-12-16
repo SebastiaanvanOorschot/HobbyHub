@@ -8,13 +8,29 @@ export const FEED_URL = '/api/agent-desk/feed.json'
 
 const REFRESH_MS = 60_000
 
+// Fetches and checks the feed. Throws when it can't be used, so the caller can
+// fall back (the homepage card hides, /agents says the desk is offline).
+export async function fetchFeed(fetchImpl = globalThis.fetch) {
+  const res = await fetchImpl(FEED_URL, { headers: { Accept: 'application/json' }, cache: 'no-store' })
+  if (!res.ok) throw new Error(`feed answered ${res.status}`)
+  return parseFeed(await res.json())
+}
+
+export function parseFeed(data) {
+  if (data?.version !== 1) throw new Error('unknown feed version')
+  for (const key of ['status', 'stats', 'map', 'activity', 'usage', 'thread', 'health']) {
+    if (!data[key]) throw new Error(`feed is missing ${key}`)
+  }
+  return data
+}
+
 // Shared by the homepage card and the /agents page, so they make one request.
 const feed = ref(null)
 const state = ref('idle') // idle | loading | ok | error
 let users = 0
 let timer = null
 
-async function load() {
+export async function load() {
   if (state.value === 'idle') state.value = 'loading'
   try {
     // __AGENT_DESK_MOCK__ is a build-time constant (vite.config.js); written
@@ -25,11 +41,7 @@ async function load() {
       const viewer = new URLSearchParams(window.location.search).get('viewer')
       feed.value = mockFeed(viewer === 'owner' ? 'owner' : 'public')
     } else {
-      const res = await fetch(FEED_URL, { headers: { Accept: 'application/json' }, cache: 'no-store' })
-      if (!res.ok) throw new Error(`feed answered ${res.status}`)
-      const data = await res.json()
-      if (data?.version !== 1) throw new Error('unknown feed version')
-      feed.value = data
+      feed.value = await fetchFeed()
     }
     state.value = 'ok'
   } catch {
@@ -42,28 +54,40 @@ function onVisibility() {
   if (document.visibilityState === 'visible') void load()
 }
 
+// Ref-counted: the first user starts loading and the minute refresh, the last
+// one to leave stops them.
+export function startDesk() {
+  users++
+  if (users === 1) {
+    void load()
+    timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void load()
+    }, REFRESH_MS)
+    document.addEventListener('visibilitychange', onVisibility)
+  }
+  return load
+}
+
+export function stopDesk() {
+  users = Math.max(0, users - 1)
+  if (users === 0) {
+    clearInterval(timer)
+    timer = null
+    document.removeEventListener('visibilitychange', onVisibility)
+  }
+}
+
 export function useAgentDesk() {
-  onMounted(() => {
-    users++
-    if (users === 1) {
-      void load()
-      timer = setInterval(() => {
-        if (document.visibilityState === 'visible') void load()
-      }, REFRESH_MS)
-      document.addEventListener('visibilitychange', onVisibility)
-    }
-  })
-
-  onBeforeUnmount(() => {
-    users--
-    if (users === 0) {
-      clearInterval(timer)
-      timer = null
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  })
-
+  onMounted(startDesk)
+  onBeforeUnmount(stopDesk)
   return { feed, state }
+}
+
+// For tests: the shared state, and a way to start from scratch.
+export const deskState = { feed, state }
+export function resetDesk() {
+  feed.value = null
+  state.value = 'idle'
 }
 
 // "12 min ago" style, from an ISO timestamp.
