@@ -1,0 +1,44 @@
+:root {
+  /* surfaces */
+  --bg: #0a0e14;
+  --surface: #111823;
+  --surface-hover: #132030;
+  --border: #1e2937;
+  --border-hover: var(--accent);
+
+  /* accent */
+  --accent: #10b981;
+  --accent-soft: rgba(16, 185, 129, 0.12);
+
+  /* text */
+  --text: #e2e8f0;
+  --text-heading: #f8fafc;
+  --text-strong: #f1f5f9;
+  --text-muted: #94a3b8;
+  --text-subtle: #64748b;
+  --text-faint: #334155;
+
+  /* terminal */
+  --terminal-bg: #060a10;
+
+  /* agent desk */
+  --line: #1f6f55;
+  --accent-2: #34d399;
+  --accent-3: #6ee7b7;
+  --waiting: #fbbf24;
+  --waiting-bg: #1a1608;
+  --waiting-line: #5c4813;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Space Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
