@@ -39,15 +39,17 @@ async function load() {
 }
 
 function onVisibility() {
-  if (document.visibilityState === 'visible') load()
+  if (document.visibilityState === 'visible') void load()
 }
 
 export function useAgentDesk() {
   onMounted(() => {
     users++
     if (users === 1) {
-      load()
-      timer = setInterval(() => document.visibilityState === 'visible' && load(), REFRESH_MS)
+      void load()
+      timer = setInterval(() => {
+        if (document.visibilityState === 'visible') void load()
+      }, REFRESH_MS)
       document.addEventListener('visibilitychange', onVisibility)
     }
   })

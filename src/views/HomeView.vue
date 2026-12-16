@@ -241,7 +241,8 @@ function preloadSlides(slides) {
 
   // Zelfde URL's als de dichtgevouwen <img>'s, dus dit deelt hun cache-entry en
   // kost geen extra verkeer; alleen de eerste slide bepaalt wanneer we opengaan.
-  Promise.all(slides[0].map(loadImage)).then(() => {
+  // loadImage never rejects (decode errors are caught), so nothing to handle here.
+  void Promise.all(slides[0].map(loadImage)).then(() => {
     if (token === preloadToken) shotsReady.value = true
   })
 }
