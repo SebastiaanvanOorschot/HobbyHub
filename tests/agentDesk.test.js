@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FEED_URL, ago, clock, fetchFeed, parseFeed } from '../src/agent-desk/useAgentDesk'
+import { FEED_URL, ago, clock, fetchFeed, parseFeed, percent } from '../src/agent-desk/useAgentDesk'
 import { mockFeed } from '../src/agent-desk/mock'
 
 const NOW = Date.parse('2026-12-16T12:00:00Z')
@@ -16,6 +16,14 @@ describe('ago', () => {
   })
   it('never goes negative for times slightly in the future', () => {
     expect(ago(minsAgo(-1), NOW)).toBe('just now')
+  })
+})
+
+describe('percent', () => {
+  it('shows a dash until there is data', () => {
+    expect(percent(99.9)).toBe('99.9%')
+    expect(percent(0)).toBe('0%')
+    expect(percent(null)).toBe('—')
   })
 })
 

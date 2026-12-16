@@ -34,7 +34,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { ago, useAgentDesk } from '../agent-desk/useAgentDesk'
+import { ago, percent, useAgentDesk } from '../agent-desk/useAgentDesk'
 
 const { feed, state } = useAgentDesk()
 
@@ -44,7 +44,7 @@ const stats = computed(() => {
     { value: s.tasksDone7d, label: 'tasks done · 7 days' },
     { value: s.prsMerged7d, label: 'PRs merged · 7 days' },
     { value: s.waiting, label: 'waiting on Sebastiaan', waiting: s.waiting > 0 },
-    { value: `${s.uptime30d}%`, label: 'server uptime · 30 days' }
+    { value: percent(s.uptime30d), label: 'server uptime · 30 days' }
   ]
 })
 </script>
