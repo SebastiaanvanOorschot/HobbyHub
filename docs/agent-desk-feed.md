@@ -27,7 +27,7 @@ redacted in the public feed.
 | `generatedAt` | time | |
 | `status` | `{ state: "working" \| "idle", text }` | Pill in the header and on the card. |
 | `latest` | `{ text, at }` | Last line on the homepage card. |
-| `stats` | `{ tasksDone7d, prsMerged7d, waiting, roles, uptime30d }` | Numbers; `uptime30d` in percent. |
+| `stats` | `{ tasksDone7d, prsMerged7d, waiting, roles, uptime30d }` | Numbers; `uptime30d` in percent, or `null` while unknown (shown as —). |
 | `waiting` | `[{ title, meta, at, url, action }]` | *owner*; `[]` in the public feed. |
 | `map.pillar` | `{ roles, sessions, working }` | |
 | `map.agents` | `[{ id, name, note?, side: "left" \| "right", state, status, star? }]` | `state`: `working`, `idle`, `waiting` (Sebastiaan) or `empty` (a planned role). |

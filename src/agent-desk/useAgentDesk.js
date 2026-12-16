@@ -90,6 +90,11 @@ export function resetDesk() {
   state.value = 'idle'
 }
 
+// Uptime as shown on a tile; the feed sends null until there is data.
+export function percent(value) {
+  return typeof value === 'number' ? `${value}%` : '—'
+}
+
 // "12 min ago" style, from an ISO timestamp.
 export function ago(iso, now = Date.now()) {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))

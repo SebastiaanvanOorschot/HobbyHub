@@ -147,7 +147,7 @@
 <script setup>
 import { computed } from 'vue'
 import AgentMap from '../components/AgentMap.vue'
-import { FEED_URL, ago, clock, useAgentDesk } from '../agent-desk/useAgentDesk'
+import { FEED_URL, ago, clock, percent, useAgentDesk } from '../agent-desk/useAgentDesk'
 
 const { feed, state } = useAgentDesk()
 
@@ -160,7 +160,7 @@ const stats = computed(() => {
     { value: s.prsMerged7d, label: 'PRs merged · 7 days' },
     { value: s.waiting, label: 'waiting on Sebastiaan', waiting: s.waiting > 0 },
     { value: s.roles, label: 'agent roles' },
-    { value: `${s.uptime30d}%`, label: 'uptime · 30 days' }
+    { value: percent(s.uptime30d), label: 'uptime · 30 days' }
   ]
 })
 
