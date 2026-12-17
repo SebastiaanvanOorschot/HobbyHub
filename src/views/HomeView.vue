@@ -157,8 +157,8 @@ const apps = [
         metaLine('stack: Vue.js · ASP.NET (C#)'),
         metaLine('live:  https://calendar.sebaslive.xyz', 'https://calendar.sebaslive.xyz'),
         metaLine(
-          'code:  https://github.com/SebastiaanvanOorschot/illAdvisedCalendarApp',
-          'https://github.com/SebastiaanvanOorschot/illAdvisedCalendarApp'
+          'code:  https://github.com/vanoorschot-dev/illAdvisedCalendarApp',
+          'https://github.com/vanoorschot-dev/illAdvisedCalendarApp'
         ),
         metaLine('note:  Only accessible on request through Google login')
       ],
@@ -179,8 +179,8 @@ const apps = [
         metaLine('stack: Vue.js · ASP.NET (C#)'),
         metaLine('live:  https://secretshare.sebaslive.xyz', 'https://secretshare.sebaslive.xyz'),
         metaLine(
-          'code:  https://github.com/SebastiaanvanOorschot/SecretShareApp',
-          'https://github.com/SebastiaanvanOorschot/SecretShareApp'
+          'code:  https://github.com/vanoorschot-dev/SecretShareApp',
+          'https://github.com/vanoorschot-dev/SecretShareApp'
         )
       ]
     }
