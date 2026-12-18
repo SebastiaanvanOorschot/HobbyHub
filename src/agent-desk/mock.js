@@ -1,14 +1,70 @@
 // Sample feed for development only (see useAgentDesk.js). It follows the feed
-// format in docs/agent-desk-feed.md. Open /agents?viewer=owner in dev to see
-// what the full feed on ops.sebaslive.xyz looks like.
+// format in docs/agent-desk-feed.md. In dev, on /agents:
+// - ?viewer=owner: the full feed on ops.sebaslive.xyz;
+// - ?scene=quiet: the other states (nothing waiting, a stale reviewer, the
+//   builder testing, no plan limits, no recent events);
+// - ?live=0: the grey "reconnecting" pill.
 
 const MIN = 60_000
 
-export function mockFeed(viewer = 'public') {
+// Who does what in each scene; together they show every state.
+function sceneAgents(scene, at) {
+  if (scene === 'quiet') {
+    return {
+      waiting: 0,
+      agents: [
+        { id: 'pa', name: 'PA', note: 'Claude app', side: 'left', state: 'idle', since: at(300), status: 'idle 5 h', star: true },
+        { id: 'reviewer', name: 'Reviewer', note: 'subagent', side: 'left', state: 'stale', since: at(4), status: 'stale?' },
+        { id: 'me', name: 'Sebastiaan', side: 'left', state: 'waiting', since: null, status: '0 waiting' },
+        { id: 'assistant', name: 'Assistant', note: 'agent VM', side: 'right', state: 'idle', since: at(40), status: 'idle 40 min', star: true },
+        { id: 'builder', name: 'Builder', note: 'CI runner', side: 'right', state: 'working', since: at(1), status: 'testing' },
+        { id: 'worker', name: 'Worker', note: 'subagent', side: 'right', state: 'idle', since: at(45), status: 'idle 45 min' }
+      ],
+      links: []
+    }
+  }
+  return {
+    waiting: 2,
+    agents: [
+      { id: 'pa', name: 'PA', note: 'Claude app', side: 'left', state: 'idle', since: at(8), status: 'idle 8 min', star: true },
+      { id: 'reviewer', name: 'Reviewer', note: 'subagent', side: 'left', state: 'working', since: at(2), status: 'reviewing' },
+      { id: 'me', name: 'Sebastiaan', side: 'left', state: 'waiting', since: at(12), status: '2 waiting' },
+      { id: 'assistant', name: 'Assistant', note: 'agent VM', side: 'right', state: 'working', since: at(15), status: 'working', star: true },
+      { id: 'builder', name: 'Builder', note: 'CI runner', side: 'right', state: 'idle', since: at(120), status: 'idle 2 h' },
+      { id: 'worker', name: 'Worker', note: 'subagent', side: 'right', state: 'working', since: at(9), status: 'working' }
+    ],
+    links: [{ from: 'reviewer', to: 'assistant', kind: 'review' }]
+  }
+}
+
+function sceneRecent(scene, at, priv) {
+  if (scene === 'quiet') return []
+  return [
+    { at: at(2), who: 'reviewer', text: 'started reviewing in HobbyHub' },
+    { at: at(9), who: 'worker', text: 'started working in HobbyHub' },
+    { at: at(15), who: 'assistant', text: `started a session in ${priv('assistant', 'a private repo')}` },
+    { at: at(15), who: 'doorbell', text: 'rang: work on GitHub' },
+    { at: at(48), who: 'worker', text: `finished in ${priv('webserver', 'a private repo')}` },
+    { at: at(52), who: 'doorbell', text: 'session finished' },
+    { at: at(53), who: 'assistant', text: 'ended a session' }
+  ]
+}
+
+function sceneLimits(scene, at) {
+  if (scene === 'quiet') return { fiveHour: null, sevenDay: null, asOf: null }
+  return {
+    fiveHour: { usedPct: 84, resetsAt: at(-95) },
+    sevenDay: { usedPct: 41.5, resetsAt: at(-3 * 24 * 60) },
+    asOf: at(2)
+  }
+}
+
+export function mockFeed(viewer = 'public', scene = 'busy') {
   const owner = viewer === 'owner'
   const now = Date.now()
   const at = (minAgo) => new Date(now - minAgo * MIN).toISOString()
   const priv = (real, hidden) => (owner ? real : hidden)
+  const { waiting, agents, links } = sceneAgents(scene, at)
 
   const days = [22, 35, 18, 0, 41, 55, 30, 62, 48, 70, 38, 85, 92, 44].map((k, i) => ({
     date: new Date(now - (13 - i) * 24 * 60 * MIN).toISOString().slice(0, 10),
@@ -21,9 +77,9 @@ export function mockFeed(viewer = 'public') {
     generatedAt: at(0),
     status: { state: 'working', text: priv('working on assistant#14', 'working on 1 task') },
     latest: { text: priv('reviewer approved assistant#12', 'reviewer approved PR #12 · private repo'), at: at(12) },
-    stats: { tasksDone7d: 14, prsMerged7d: 9, waiting: 2, roles: 4, uptime30d: 99.9 },
+    stats: { tasksDone7d: 14, prsMerged7d: 9, waiting, roles: 4, uptime30d: 99.9 },
 
-    waiting: owner
+    waiting: owner && waiting
       ? [
           {
             title: 'Merge assistant#12 — plan §8.4 firewall logging',
@@ -43,21 +99,21 @@ export function mockFeed(viewer = 'public') {
       : [],
 
     map: {
-      pillar: { roles: 4, sessions: 3, working: 1 },
-      agents: [
-        { id: 'pa', name: 'PA', note: 'Claude app', side: 'left', state: 'idle', status: 'idle 8 min', star: true },
-        { id: 'reviewer', name: 'Reviewer', note: 'subagent', side: 'left', state: 'working', status: 'reviewing' },
-        { id: 'me', name: 'Sebastiaan', side: 'left', state: 'waiting', status: '2 waiting' },
-        { id: 'assistant', name: 'Assistant', note: 'agent VM', side: 'right', state: 'working', status: 'working', star: true },
-        { id: 'builder', name: 'Builder', note: 'CI runner', side: 'right', state: 'idle', status: 'idle 2 h' },
-        { id: 'worker', name: 'Worker', side: 'right', state: 'empty', status: 'planned' }
-      ],
+      pillar: { roles: 4, sessions: 3, working: agents.filter((a) => a.state === 'working').length },
+      agents,
       groups: [
         {
           side: 'left',
           label: 'PUBLIC REPOS',
           repos: [
-            { name: 'HobbyHub', agent: 'pa', tasks: [{ text: 'Agent desk page', status: 'in review', state: 'idle' }] },
+            {
+              name: 'HobbyHub',
+              agent: 'pa',
+              tasks: [
+                { text: 'Live desk page: stream,…', status: 'in review', state: 'idle' },
+                { text: 'Agent desk page', status: 'draft', state: 'idle' }
+              ]
+            },
             { name: 'SecretShareApp', agent: 'pa', tasks: [] },
             { name: 'illAdvisedCalendarApp', agent: 'pa', tasks: [] },
             { name: 'Resume', agent: 'pa', tasks: [] }
@@ -70,7 +126,10 @@ export function mockFeed(viewer = 'public') {
             {
               name: priv('assistant', 'private repo'),
               agent: 'assistant',
-              tasks: [{ text: priv('Samba share files VM', 'private task'), status: 'working', state: 'working' }]
+              tasks: [
+                { text: priv('agent-desk-event hook', 'private task'), status: 'open', state: 'working' },
+                { text: priv('Samba share files VM', 'private task'), status: 'open', state: 'idle' }
+              ]
             },
             {
               name: priv('link-pilot', 'private repo'),
@@ -81,8 +140,10 @@ export function mockFeed(viewer = 'public') {
           ]
         }
       ],
-      links: [{ from: 'reviewer', to: 'assistant', kind: 'review' }]
+      links
     },
+
+    recent: sceneRecent(scene, at, priv),
 
     activity: [
       { at: at(12), role: 'reviewer', who: 'reviewer', text: priv('approved assistant#12 — firewall logging check', 'approved PR #12 · private repo') },
@@ -112,7 +173,8 @@ export function mockFeed(viewer = 'public') {
             { name: 'reviewing', pct: 21 },
             { name: 'planning', pct: 17 },
             { name: 'server upkeep', pct: 10 }
-          ]
+          ],
+      limits: sceneLimits(scene, at)
     },
 
     thread: {

@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { AGENT_W, MAP_WIDTH, REPO_W, curve, layoutMap, mapHeight, sideOf, stackY } from '../src/agent-desk/mapLayout'
+import {
+  AGENT_W,
+  MAP_WIDTH,
+  REPO_GAP,
+  REPO_W,
+  TASK_LINE,
+  TASK_TITLE_CHARS,
+  curve,
+  fitTitle,
+  layoutMap,
+  mapHeight,
+  sideOf,
+  stackY,
+  withEmptyChair
+} from '../src/agent-desk/mapLayout'
 import { mockFeed } from '../src/agent-desk/mock'
 
 const map = mockFeed('public').map
+const busy = mockFeed('public')
+const quiet = mockFeed('public', 'quiet')
 
 describe('helpers', () => {
   it('treats anything but right as left', () => {
@@ -20,7 +36,19 @@ describe('helpers', () => {
   it('keeps a minimum height and grows with more repos', () => {
     expect(mapHeight({ groups: [], agents: [] })).toBe(340)
     const many = { groups: [{ side: 'left', repos: Array(8).fill({}) }], agents: [] }
-    expect(mapHeight(many)).toBe(8 * 60 + 120)
+    expect(mapHeight(many)).toBe(8 * REPO_GAP + 120)
+  })
+  it('keeps short titles and cuts long ones to one line', () => {
+    expect(fitTitle('Agent desk page')).toBe('Agent desk page')
+    expect(fitTitle('Live desk page: stream, flow row')).toBe('Live desk page:…')
+    expect(fitTitle('Live desk page: stream, flow row')).toHaveLength(TASK_TITLE_CHARS)
+    expect(fitTitle(undefined)).toBe('')
+  })
+  it('adds the empty chair for a second worker once', () => {
+    const agents = withEmptyChair([{ id: 'worker' }])
+    expect(agents.map((a) => a.id)).toEqual(['worker', 'worker2'])
+    expect(agents[1].state).toBe('empty')
+    expect(withEmptyChair(agents)).toHaveLength(2)
   })
 })
 
@@ -73,5 +101,53 @@ describe('layoutMap', () => {
 
   it('uses the group labels on the bands', () => {
     expect(out.bands.map((b) => b.label)).toEqual(['PUBLIC REPOS', 'THE DESK', 'PRIVATE REPOS'])
+  })
+
+  it('keeps task text blocks from overlapping, even with many repos full of long titles', () => {
+    const long = { text: 'A very long task title that used to wrap onto three lines', status: 'open', state: 'idle' }
+    const crowded = {
+      ...map,
+      groups: [{ side: 'right', label: 'X', repos: Array.from({ length: 6 }, (_, i) => ({ name: `r${i}`, agent: 'x', tasks: [long, long] })) }]
+    }
+    const tasks = layoutMap(crowded).repos.flatMap((r) => r.tasks)
+    const tops = tasks.map((t) => t.y - TASK_LINE).sort((a, b) => a - b)
+    // each block is two lines high
+    for (let i = 1; i < tops.length; i++) expect(tops[i] - tops[i - 1]).toBeGreaterThanOrEqual(2 * TASK_LINE)
+    for (const t of tasks) {
+      expect(t.text.length).toBeLessThanOrEqual(TASK_TITLE_CHARS)
+      expect(t.title).toBe(long.text)
+    }
+  })
+})
+
+describe('layoutMap, live', () => {
+  const agent = (out, id) => out.agents.find((a) => a.id === id)
+
+  it('names the assistant Secretary and keeps the empty chair', () => {
+    const out = layoutMap(busy.map)
+    expect(agent(out, 'assistant').label).toBe('Secretary')
+    expect(agent(out, 'worker2').state).toBe('empty')
+  })
+
+  it('shows Sebastiaan amber only when something waits', () => {
+    expect(agent(layoutMap(busy.map, { waiting: 2 }), 'me').state).toBe('waiting')
+    expect(agent(layoutMap(quiet.map, { waiting: 0 }), 'me').state).toBe('idle')
+  })
+
+  it('wires the working worker to the repo from its last event', () => {
+    const out = layoutMap(busy.map, { recent: busy.recent })
+    expect(out.lines.filter((l) => l.kind === 'work')).toHaveLength(1)
+    expect(out.repos.filter((r) => r.active).map((r) => r.name)).toEqual(['HobbyHub'])
+  })
+
+  it('falls back to the repo with a working task when the name is hidden', () => {
+    const recent = [{ at: '2026-12-18T07:00:00Z', who: 'worker', text: 'started working in a private repo' }]
+    const out = layoutMap(busy.map, { recent })
+    expect(out.repos.filter((r) => r.active).map((r) => r.name)).toEqual(['private repo'])
+  })
+
+  it('draws the review wire only while the reviewer works', () => {
+    expect(layoutMap(busy.map).lines.filter((l) => l.kind === 'review')).toHaveLength(1)
+    expect(layoutMap(quiet.map).lines.some((l) => l.kind === 'review' || l.kind === 'work')).toBe(false)
   })
 })

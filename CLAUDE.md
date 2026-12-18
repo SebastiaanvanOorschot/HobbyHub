@@ -12,7 +12,8 @@ Landing page / portal for all personal hobby projects at **sebaslive.xyz**.
 | `/` | `src/views/HomeView.vue` | Project cards with the typing terminal panel; agent desk card on top |
 | `/agents` | `src/views/AgentsView.vue` | Agent desk: what the agents on the home server are doing |
 
-The agent desk reads `/api/agent-desk/feed.json`. Format and rules:
+The agent desk reads `/api/agent-desk/feed.json` for the first paint, then
+the live stream `/api/agent-desk/stream`. Format and rules:
 `docs/agent-desk-feed.md`. Never filter private data in the page: the server
 sends the public or the full feed.
 
@@ -37,7 +38,8 @@ npm install
 npm run dev       # http://localhost:5173 — agent desk uses mock data here
 npm run build     # output in dist/
 ```
-`/agents?viewer=owner` in dev shows the full (owner) feed from the mock.
+`/agents?viewer=owner` in dev shows the full (owner) feed from the mock;
+`?scene=quiet` and `?live=0` show the other states.
 
 ## Notes
 - nginx config is in `nginx.conf` — SPA routing via `try_files $uri $uri/ /index.html`

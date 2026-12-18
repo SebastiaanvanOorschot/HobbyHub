@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import { FEED_URL, ago, clock, fetchFeed, parseFeed, percent } from '../src/agent-desk/useAgentDesk'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FEED_URL, STREAM_URL, ago, clock, dayClock, fetchFeed, livePill, parseFeed, percent } from '../src/agent-desk/useAgentDesk'
 import { mockFeed } from '../src/agent-desk/mock'
 
 const NOW = Date.parse('2026-12-16T12:00:00Z')
@@ -63,11 +63,22 @@ describe('fetchFeed', () => {
 
 describe('mock feed', () => {
   it('hides private names in the public feed', () => {
-    const text = JSON.stringify(mockFeed('public'))
-    for (const secret of ['link-pilot', 'webserver', 'assistant#', 'VM 102', 'Samba']) {
-      expect(text).not.toContain(secret)
+    for (const scene of ['busy', 'quiet']) {
+      const text = JSON.stringify(mockFeed('public', scene))
+      for (const secret of ['link-pilot', 'webserver', 'assistant#', 'in assistant', 'VM 102', 'Samba']) {
+        expect(text).not.toContain(secret)
+      }
     }
     expect(mockFeed('public').waiting).toEqual([])
+  })
+  it('has the new feed fields in both scenes', () => {
+    for (const scene of ['busy', 'quiet']) {
+      const feed = parseFeed(mockFeed('owner', scene))
+      expect(Array.isArray(feed.recent)).toBe(true)
+      expect(feed.usage.limits).toHaveProperty('asOf')
+      for (const a of feed.map.agents) expect(a).toHaveProperty('since')
+    }
+    expect(mockFeed('owner', 'quiet').waiting).toEqual([])
   })
   it('shows them in the owner feed', () => {
     const owner = mockFeed('owner')
@@ -146,5 +157,155 @@ describe('loading the desk', () => {
     await vi.advanceTimersByTimeAsync(120_000)
     expect(fetchImpl).toHaveBeenCalledTimes(3)
     vi.useRealTimers()
+  })
+
+  it('without EventSource in the browser, says reconnecting and keeps polling', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('EventSource', undefined)
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, json: async () => mockFeed() })
+    const { startDesk, stopDesk, deskState } = await setup(fetchImpl)
+    try {
+      startDesk()
+      expect(deskState.connection.value).toBe('reconnecting')
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+      expect(fetchImpl).toHaveBeenLastCalledWith(FEED_URL, expect.anything())
+    } finally {
+      stopDesk()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
+})
+
+// A stand-in for the browser's EventSource that the test drives by hand.
+class FakeEventSource {
+  static instances = []
+  constructor(url) {
+    this.url = url
+    this.readyState = 0
+    this.handlers = {}
+    FakeEventSource.instances.push(this)
+  }
+  addEventListener(type, handler) {
+    ;(this.handlers[type] ??= []).push(handler)
+  }
+  emit(type, data) {
+    for (const handler of this.handlers[type] ?? []) handler({ data })
+  }
+  close() {
+    this.readyState = 2
+    this.closed = true
+  }
+}
+
+describe('the live stream', () => {
+  const doc = { visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn() }
+  const feedJson = (status) => JSON.stringify({ ...mockFeed(), status: { state: 'working', text: status } })
+  let fetchImpl
+  let mod
+
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    FakeEventSource.instances = []
+    fetchImpl = vi.fn().mockResolvedValue({ ok: true, json: async () => mockFeed() })
+    vi.stubGlobal('document', doc)
+    vi.stubGlobal('fetch', fetchImpl)
+    vi.stubGlobal('EventSource', FakeEventSource)
+    mod = await import('../src/agent-desk/useAgentDesk')
+    mod.resetDesk()
+    mod.startDesk()
+    await vi.advanceTimersByTimeAsync(0)
+  })
+
+  afterEach(() => {
+    mod.stopDesk()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  const stream = () => FakeEventSource.instances.at(-1)
+
+  it('paints from feed.json first, then opens the stream', () => {
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(stream().url).toBe(STREAM_URL)
+    expect(mod.deskState.connection.value).toBe('connecting')
+  })
+
+  it('goes live on a stream message, uses its feed and stops polling', async () => {
+    stream().emit('feed', feedJson('from the stream'))
+    expect(mod.deskState.connection.value).toBe('live')
+    expect(mod.deskState.feed.value.status.text).toBe('from the stream')
+    await vi.advanceTimersByTimeAsync(180_000)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('polls every minute while the stream is down, and stops once it is back', async () => {
+    stream().emit('feed', feedJson('live'))
+    stream().emit('error')
+    expect(mod.deskState.connection.value).toBe('reconnecting')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+
+    stream().emit('feed', feedJson('back'))
+    expect(mod.deskState.connection.value).toBe('live')
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(fetchImpl).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not let a slower feed.json answer overwrite a newer stream feed', async () => {
+    let answer
+    fetchImpl.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const pending = mod.load()
+    stream().emit('feed', feedJson('newer'))
+    answer({ ok: true, json: async () => mockFeed() })
+    await pending
+    expect(mod.deskState.feed.value.status.text).toBe('newer')
+  })
+
+  it('opens a new stream when the browser gave up on the old one', async () => {
+    const first = stream()
+    first.readyState = 2
+    first.emit('error')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(first.closed).toBe(true)
+    expect(FakeEventSource.instances).toHaveLength(2)
+  })
+
+  it('keeps the last good feed when a stream message is broken', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    stream().emit('feed', feedJson('good'))
+    stream().emit('feed', 'not json')
+    stream().emit('feed', JSON.stringify({ version: 2 }))
+    expect(mod.deskState.feed.value.status.text).toBe('good')
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
+  })
+
+  it('closes the stream when the last user leaves', () => {
+    const open = stream()
+    mod.stopDesk()
+    expect(open.closed).toBe(true)
+    expect(mod.deskState.connection.value).toBe('connecting')
+    mod.startDesk() // balance the stopDesk in afterEach
+  })
+})
+
+describe('livePill', () => {
+  it('says LIVE only while the stream delivers', () => {
+    expect(livePill('live')).toEqual({ live: true, text: 'LIVE' })
+    expect(livePill('reconnecting')).toEqual({ live: false, text: 'reconnecting' })
+    expect(livePill('connecting')).toEqual({ live: false, text: 'connecting' })
+  })
+})
+
+describe('dayClock', () => {
+  it('gives the time today and adds the weekday on another day', () => {
+    const now = Date.parse('2026-12-16T12:00:00')
+    expect(dayClock(new Date(now + 60 * 60_000).toISOString(), now)).toMatch(/^\d{2}:\d{2}$/)
+    expect(dayClock(new Date(now + 3 * 24 * 60 * 60_000).toISOString(), now)).toMatch(/^Sat \d{2}:\d{2}$/)
   })
 })
