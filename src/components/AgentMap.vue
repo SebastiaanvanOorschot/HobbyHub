@@ -302,7 +302,7 @@ const lines = computed(() => layout.value.lines)
 }
 
 .agent.working {
-  animation: glow 2.4s ease-in-out infinite;
+  animation: working-glow 2.4s ease-in-out infinite;
 }
 
 .agent.idle,
@@ -340,16 +340,6 @@ const lines = computed(() => layout.value.lines)
   color: var(--text-muted);
 }
 
-@keyframes glow {
-  0%,
-  100% {
-    box-shadow: 0 0 6px rgba(16, 185, 129, 0.15);
-  }
-  50% {
-    box-shadow: 0 0 16px rgba(16, 185, 129, 0.4);
-  }
-}
-
 @keyframes march {
   to {
     stroke-dashoffset: -12;
@@ -359,7 +349,7 @@ const lines = computed(() => layout.value.lines)
 @media (prefers-reduced-motion: reduce) {
   .agent.working {
     animation: none;
-    box-shadow: 0 0 14px rgba(16, 185, 129, 0.3);
+    box-shadow: var(--working-glow);
   }
 
   .lines .work,

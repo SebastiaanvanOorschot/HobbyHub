@@ -160,10 +160,22 @@ describe('loading the desk', () => {
   })
 
   it('without EventSource in the browser, says reconnecting and keeps polling', async () => {
-    const { startDesk, stopDesk, deskState } = await setup(vi.fn().mockResolvedValue({ ok: true, json: async () => mockFeed() }))
-    startDesk()
-    expect(deskState.connection.value).toBe('reconnecting')
-    stopDesk()
+    vi.useFakeTimers()
+    vi.stubGlobal('EventSource', undefined)
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, json: async () => mockFeed() })
+    const { startDesk, stopDesk, deskState } = await setup(fetchImpl)
+    try {
+      startDesk()
+      expect(deskState.connection.value).toBe('reconnecting')
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+      expect(fetchImpl).toHaveBeenLastCalledWith(FEED_URL, expect.anything())
+    } finally {
+      stopDesk()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
   })
 })
 

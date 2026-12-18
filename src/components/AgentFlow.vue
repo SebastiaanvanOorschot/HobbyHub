@@ -84,7 +84,7 @@ const cards = computed(() => flowCards(props.map, props.waiting))
 
 .role.working {
   border-color: var(--accent);
-  animation: glow 2.4s ease-in-out infinite;
+  animation: working-glow 2.4s ease-in-out infinite;
 }
 
 .role.working .role-state {
@@ -138,12 +138,6 @@ const cards = computed(() => flowCards(props.map, props.waiting))
   animation: run 1.2s linear infinite;
 }
 
-@keyframes glow {
-  50% {
-    box-shadow: 0 0 14px rgba(16, 185, 129, 0.35);
-  }
-}
-
 @keyframes run {
   from {
     transform: translateX(-8px);
@@ -185,7 +179,7 @@ const cards = computed(() => flowCards(props.map, props.waiting))
 @media (prefers-reduced-motion: reduce) {
   .role.working {
     animation: none;
-    box-shadow: 0 0 14px rgba(16, 185, 129, 0.35);
+    box-shadow: var(--working-glow);
   }
 
   .connector.fed .spark {
