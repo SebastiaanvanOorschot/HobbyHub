@@ -25,14 +25,19 @@
 
       <!-- repos and their tasks -->
       <template v-for="r in repos" :key="r.key">
-        <div class="repo" :style="{ left: r.x + 'px', top: r.y - 13 + 'px' }">
+        <div class="repo" :class="{ active: r.active }" :style="{ left: r.x + 'px', top: r.y - 13 + 'px' }">
           <span class="repo-name">{{ r.name }}</span>
           <span v-if="r.tasks.length" class="count">{{ r.tasks.length }}</span>
         </div>
         <template v-for="t in r.tasks" :key="t.key">
           <span class="task-mark" :class="t.state" :style="{ left: t.x + 'px', top: t.y + 'px' }"></span>
-          <span class="task-text" :class="r.side" :style="{ left: t.textX + 'px', top: t.y - 15 + 'px' }">
-            {{ t.text }}<br /><span :class="t.state">{{ t.status }}</span>
+          <span
+            class="task-text"
+            :class="r.side"
+            :title="t.title"
+            :style="{ left: t.textX + 'px', top: t.y - TASK_LINE + 'px', lineHeight: TASK_LINE + 'px' }"
+          >
+            <span class="task-title">{{ t.text }}</span><span :class="t.state">{{ t.status }}</span>
           </span>
         </template>
       </template>
@@ -45,16 +50,16 @@
         :class="a.state"
         :style="{ left: a.x + 'px', top: a.y - 22 + 'px' }"
       >
-        <b>{{ a.name }}<span v-if="a.star" class="star"> ★</span></b>
+        <b>{{ a.label }}<span v-if="a.star" class="star"> ★</span></b>
         <span class="agent-status">{{ a.status }}</span>
       </div>
     </div>
 
     <!-- The picture is decorative for screen readers; this list says the same. -->
     <ul class="sr-only">
-      <li v-for="a in map.agents" :key="a.id">{{ a.name }}: {{ a.status }}</li>
+      <li v-for="a in agents" :key="a.id">{{ a.label }}: {{ a.status }}</li>
       <li v-for="r in repos" :key="'sr-' + r.key">
-        {{ r.name }}<template v-for="t in r.tasks" :key="'sr-' + t.key">, {{ t.text }} ({{ t.status }})</template>
+        {{ r.name }}<template v-for="t in r.tasks" :key="'sr-' + t.key">, {{ t.title }} ({{ t.status }})</template>
       </li>
     </ul>
   </div>
@@ -62,9 +67,15 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { MAP_WIDTH, layoutMap } from '../agent-desk/mapLayout'
+import { MAP_WIDTH, TASK_LINE, layoutMap } from '../agent-desk/mapLayout'
 
-const props = defineProps({ map: { type: Object, required: true } })
+const props = defineProps({
+  map: { type: Object, required: true },
+  // Tasks waiting for Sebastiaan (feed stats.waiting): he glows amber then.
+  waiting: { type: Number, default: 0 },
+  // The feed's agent events, to find the repo the worker is in.
+  recent: { type: Array, default: () => [] }
+})
 
 // On a narrow screen the map scrolls sideways; start with the desk in view.
 const scroller = ref(null)
@@ -73,7 +84,7 @@ onMounted(() => {
   if (el && el.scrollWidth > el.clientWidth) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2
 })
 
-const layout = computed(() => layoutMap(props.map))
+const layout = computed(() => layoutMap(props.map, { waiting: props.waiting, recent: props.recent }))
 const W = MAP_WIDTH
 const H = computed(() => layout.value.height)
 const agents = computed(() => layout.value.agents)
@@ -153,6 +164,23 @@ const lines = computed(() => layout.value.lines)
   stroke-dasharray: 4 5;
 }
 
+/* live wires: dashes that move along the line */
+.lines .work,
+.lines .review {
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+  animation: march 0.9s linear infinite;
+}
+
+.lines .work {
+  stroke: var(--accent);
+  filter: drop-shadow(0 0 3px rgba(16, 185, 129, 0.6));
+}
+
+.lines .review {
+  stroke: var(--accent-3);
+}
+
 .pillar {
   position: absolute;
   left: 490px;
@@ -192,6 +220,10 @@ const lines = computed(() => layout.value.lines)
   overflow: hidden;
 }
 
+.repo.active {
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.35);
+}
+
 .repo-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -223,6 +255,14 @@ const lines = computed(() => layout.value.lines)
   position: absolute;
   width: 116px;
   color: var(--text);
+}
+
+/* one line per title, so a long title can't run into the next task */
+.task-title {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .task-text.left {
@@ -262,15 +302,29 @@ const lines = computed(() => layout.value.lines)
 }
 
 .agent.working {
-  box-shadow: 0 0 14px rgba(16, 185, 129, 0.3);
+  animation: glow 2.4s ease-in-out infinite;
+}
+
+.agent.idle,
+.agent.stale {
+  border-color: var(--line);
 }
 
 .agent.idle .agent-status {
   color: var(--text-muted);
 }
 
+.agent.stale {
+  border-style: dashed;
+}
+
+.agent.stale .agent-status {
+  color: var(--waiting);
+}
+
 .agent.waiting {
   border-color: var(--waiting);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.3);
 }
 
 .agent.waiting .agent-status {
@@ -284,6 +338,34 @@ const lines = computed(() => layout.value.lines)
 
 .agent.empty .agent-status {
   color: var(--text-muted);
+}
+
+@keyframes glow {
+  0%,
+  100% {
+    box-shadow: 0 0 6px rgba(16, 185, 129, 0.15);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(16, 185, 129, 0.4);
+  }
+}
+
+@keyframes march {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent.working {
+    animation: none;
+    box-shadow: 0 0 14px rgba(16, 185, 129, 0.3);
+  }
+
+  .lines .work,
+  .lines .review {
+    animation: none;
+  }
 }
 
 .sr-only {

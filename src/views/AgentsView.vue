@@ -3,6 +3,9 @@
     <header class="desk-top">
       <router-link to="/" class="back">← sebaslive</router-link>
       <div v-if="feed" class="pills">
+        <span class="live-pill" :class="{ live: pill.live }">
+          <span class="status-dot" aria-hidden="true"></span>{{ pill.text }}
+        </span>
         <span class="status-pill" :class="feed.status.state">
           <span class="status-dot" aria-hidden="true"></span>{{ feed.status.text }}
         </span>
@@ -46,19 +49,27 @@
       </div>
 
       <section class="block">
-        <h2 class="kicker">HOW IT WORKS</h2>
-        <ol class="flow">
-          <li v-for="(f, i) in flow" :key="f.title" class="flow-step" :class="{ lit: f.lit }">
-            <span class="step-no">0{{ i + 1 }}</span>
-            <span class="step-title">{{ f.title }}</span>
-            <span class="step-text">{{ f.text }}</span>
-          </li>
-        </ol>
+        <h2 class="kicker">THE FLOW</h2>
+        <AgentFlow :map="feed.map" :waiting="feed.stats.waiting" />
       </section>
 
       <section class="block">
         <h2 class="kicker">RIGHT NOW</h2>
-        <AgentMap :map="feed.map" />
+        <AgentMap :map="feed.map" :waiting="feed.stats.waiting" :recent="feed.recent ?? []" />
+      </section>
+
+      <section class="panel terminal-panel recent">
+        <h2 class="legend">WHAT JUST HAPPENED</h2>
+        <p class="cmd"><span class="glyph">$</span> tail -f agents.log</p>
+        <TransitionGroup v-if="recent.length" name="fade" tag="ul" class="log">
+          <li v-for="e in recent" :key="e.key">
+            <span class="glyph">&gt;</span>
+            <time :datetime="e.at" class="faint">{{ clock(e.at) }}</time>
+            <span class="who" :class="e.who">{{ e.name }}</span>
+            <span class="what">{{ e.text }}</span>
+          </li>
+        </TransitionGroup>
+        <p v-else class="muted"><span class="glyph">&gt;</span> nothing yet</p>
       </section>
 
       <div class="split">
@@ -77,8 +88,21 @@
         </section>
 
         <section class="panel usage">
-          <h2 class="legend">USAGE</h2>
-          <p class="muted small">tokens per day · last {{ feed.usage.days.length }} days</p>
+          <h2 class="legend">USAGE &amp; LIMITS</h2>
+          <p class="muted small">plan limits · whole subscription, Claude app included</p>
+          <div v-for="b in limits" :key="b.key" class="limit-row">
+            <div class="split-label">
+              <span>{{ b.label }}</span>
+              <span v-if="b.missing" class="muted">no recent session</span>
+              <span v-else :class="b.level">{{ b.pct }}%</span>
+            </div>
+            <div class="split-track">
+              <div v-if="!b.missing" class="limit-fill" :class="b.level" :style="{ width: b.pct + '%' }"></div>
+            </div>
+            <span v-if="!b.missing && b.resetsAt" class="faint small">resets {{ dayClock(b.resetsAt) }}</span>
+          </div>
+          <p v-if="feed.usage.limits?.asOf" class="faint small">as of {{ dayClock(feed.usage.limits.asOf) }}</p>
+          <p class="muted small usage-days">tokens per day · last {{ feed.usage.days.length }} days</p>
           <div class="bars" role="img" :aria-label="`Tokens per day, highest ${fmt(maxTokens)}`">
             <span
               v-for="(d, i) in feed.usage.days"
@@ -146,12 +170,18 @@
 
 <script setup>
 import { computed } from 'vue'
+import AgentFlow from '../components/AgentFlow.vue'
 import AgentMap from '../components/AgentMap.vue'
-import { FEED_URL, ago, clock, percent, useAgentDesk } from '../agent-desk/useAgentDesk'
+import { limitBars } from '../agent-desk/limits'
+import { recentEvents } from '../agent-desk/live'
+import { FEED_URL, ago, clock, dayClock, livePill, percent, useAgentDesk } from '../agent-desk/useAgentDesk'
 
-const { feed, state } = useAgentDesk()
+const { feed, state, connection } = useAgentDesk()
 
 const owner = computed(() => feed.value?.viewer === 'owner')
+const pill = computed(() => livePill(connection.value))
+const recent = computed(() => recentEvents(feed.value.recent))
+const limits = computed(() => limitBars(feed.value.usage.limits))
 
 const stats = computed(() => {
   const s = feed.value.stats
@@ -163,15 +193,6 @@ const stats = computed(() => {
     { value: percent(s.uptime30d), label: 'uptime · 30 days' }
   ]
 })
-
-// How the loop works. This is a description of the setup, not live data.
-const flow = [
-  { title: 'Me', text: 'An idea or a task, from my phone or desk' },
-  { title: 'PA', text: 'Claude app: plans it with me, I OK it, it goes to GitHub' },
-  { title: 'Assistant', text: 'Claude Code on my home server does the work on a branch', lit: true },
-  { title: 'Checks', text: 'A reviewer agent reads the change, a CI runner tests it' },
-  { title: 'Me again', text: 'I review the pull request and merge. Nothing ships without me' }
-]
 
 const maxTokens = computed(() => Math.max(1, ...feed.value.usage.days.map((d) => d.tokens)))
 
@@ -220,6 +241,7 @@ function shortDate(iso) {
   gap: 0.6rem;
 }
 
+.live-pill,
 .status-pill,
 .owner-pill {
   display: inline-flex;
@@ -248,9 +270,23 @@ function shortDate(iso) {
   background: var(--text-subtle);
 }
 
-.working .status-dot {
+.working .status-dot,
+.live .status-dot {
   background: var(--accent);
   animation: pulse 2s ease-in-out infinite;
+}
+
+/* grey while the stream is down, green and pulsing while it delivers */
+.live-pill {
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  letter-spacing: 1px;
+}
+
+.live-pill.live {
+  color: var(--accent-3);
+  border-color: var(--line);
+  font-weight: 700;
 }
 
 .owner-pill {
@@ -437,53 +473,18 @@ h1 {
   color: var(--text-muted);
 }
 
-/* how it works */
-.flow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.25rem;
-  list-style: none;
+/* what just happened */
+.recent {
+  margin-top: 2.75rem;
 }
 
-.flow-step {
-  position: relative;
-  flex: 1 1 170px;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.9rem 1rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+.fade-enter-active {
+  transition: opacity 0.6s ease, transform 0.6s ease;
 }
 
-.flow-step:not(:last-child)::after {
-  content: '→';
-  position: absolute;
-  right: -1.05rem;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #3b4a5c;
-}
-
-.flow-step.lit {
-  border-color: #14532d;
-}
-
-.step-no {
-  font-size: 0.68rem;
-  color: var(--accent);
-}
-
-.step-title {
-  font-size: 0.88rem;
-  font-weight: 700;
-}
-
-.step-text {
-  font-size: 0.68rem;
-  line-height: 1.5;
-  color: var(--text-muted);
+.fade-enter-from {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 
 /* activity + usage */
@@ -547,6 +548,14 @@ h1 {
 .who.reviewer,
 .who.builder {
   color: var(--accent-3);
+}
+
+.who.worker {
+  color: var(--accent);
+}
+
+.who.doorbell {
+  color: var(--text-muted);
 }
 
 .who.server {
@@ -617,6 +626,33 @@ h1 {
   height: 6px;
   background: var(--accent);
   border-radius: 3px;
+}
+
+/* plan limits: green, amber from 80 % */
+.limit-row {
+  margin-top: 0.6rem;
+}
+
+.limit-fill {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.limit-fill.high {
+  background: var(--waiting);
+}
+
+.split-label .ok {
+  color: var(--accent);
+}
+
+.split-label .high {
+  color: var(--waiting);
+}
+
+.usage-days {
+  margin-top: 1.25rem;
 }
 
 /* one task */
@@ -740,10 +776,6 @@ h1 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .flow-step::after {
-    display: none;
-  }
-
   .log li {
     flex-wrap: wrap;
     gap: 0.25rem 0.75rem;
@@ -771,8 +803,13 @@ h1 {
 
 @media (prefers-reduced-motion: reduce) {
   .cursor,
-  .working .status-dot {
+  .working .status-dot,
+  .live .status-dot {
     animation: none;
+  }
+
+  .fade-enter-active {
+    transition: none;
   }
 }
 </style>
